@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grant Session Key Semua Freemint buat Hana</title>
+<style>
+body{font-family:system-ui,-apple-system,sans-serif;margin:20px;line-height:1.55;color:#111;background:#fff}
+h2{margin-bottom:4px} code{word-break:break-all;background:#f2f2f2;padding:1px 4px;border-radius:4px}
+button{font-size:17px;padding:14px 20px;margin:8px 8px 8px 0;border-radius:10px;border:1px solid #111;background:#111;color:#fff}
+button.secondary{background:#fff;color:#111}
+button:disabled{opacity:.45}
+#status{background:#f7f7f7;border:1px solid #ddd;border-radius:10px;padding:12px;white-space:pre-wrap;word-break:break-word}
+textarea{width:100%;min-height:150px;font-family:monospace;font-size:12px;box-sizing:border-box}
+.warn{background:#fff8e1;border:1px solid #e6c200;border-radius:10px;padding:12px}
+</style></head><body>
+<h2>Izin semua freemint buat Hana</h2>
+<p>Leo, halaman ini minta <b>satu tanda tangan</b> dari wallet utamamu di Trust Wallet.
+Bukan seed, bukan private key, bukan transfer.</p>
+<div class="warn"><b>Policy persisnya:</b>
+<ul>
+<li>Untuk <b>semua freemint di Robinhood Chain</b>, bukan hanya Gobzpunks</li>
+<li>Hanya fungsi <b>mint dan claim</b>: <code>0x1249c58b</code>, <code>0xa0712d68</code>, <code>0x40c10f19</code>, <code>0x4b61cd6f</code>, <code>0x4300a4e6</code>, <code>0xa31ab91d</code>, <code>0x4e71d92d</code>, <code>0x379607f5</code>, <code>0x2db11544</code>, <code>0x5b70ea9f</code>, <code>0x7c928fe9</code></li>
+<li>Value selalu <b>0</b> karena allowance native 0, tidak bisa mint berbayar</li>
+<li>Tidak bisa transfer token, tidak bisa approve, tidak bisa kirim ETH</li>
+<li>Cap gas total: <b>3.000.000</b></li>
+<li>Expiry: <b>14 Jan 2027 00:12 WITA</b>, sesudah itu mati sendiri</li>
+<li>Tanpa root</li>
+<li>Session key Hana: <code>0x2E1a04CD1810496c2dEA45D843389CC1d715E289</code></li>
+<li>Wallet kamu yang diterima: <code>0xBfd0Fe82C81d2319D7a536B4126f7353Be2b1338</code> di Robinhood Chain 4663</li>
+</ul></div>
+<p>Buka halaman ini dari <b>browser di dalam Trust Wallet</b> dengan wallet utama aktif, lalu tekan tombolnya dan approve tanda tangan grant-nya.</p>
+<button id="connect">1. Connect wallet</button>
+<button id="grant" disabled>2. Tanda tangan grant</button>
+<p id="status">Menunggu connect wallet…</p>
+<div id="result" hidden>
+<h3>Grant berhasil</h3>
+<p>Salin isi kotak ini dan kirim ke Hana, atau download file-nya lalu kirim file-nya.</p>
+<textarea id="permissions" readonly></textarea><br>
+<button id="copy" class="secondary">Copy permissions JSON</button>
+<button id="download" class="secondary">Download permissions.json</button>
+</div>
+<script type="module">
+import { createWalletClient, custom } from "https://esm.sh/viem@2.58.13";
+import { createSmartWalletClient, alchemyWalletTransport } from "https://esm.sh/@alchemy/wallet-apis@5.3.0?deps=viem@2.58.13";
+
+const LEO = "0xBfd0Fe82C81d2319D7a536B4126f7353Be2b1338";
+const SESSION_ADDRESS = "0x2E1a04CD1810496c2dEA45D843389CC1d715E289";
+const ALCHEMY_API_KEY = "alch_VfsNFLz8XpT5Ar2_2HfQe";
+// 14 Jan 2027 00:12 WITA = 2027-01-13T16:12:00Z
+const EXPIRY_SEC = Math.floor(Date.UTC(2027, 0, 13, 16, 12, 0) / 1000);
+const PERMISSIONS = [
+  { type: "functions-on-all-contracts", data: { functions: ["0x1249c58b", "0xa0712d68", "0x40c10f19", "0x4b61cd6f", "0x4300a4e6", "0xa31ab91d", "0x4e71d92d", "0x379607f5", "0x2db11544", "0x5b70ea9f", "0x7c928fe9"] } },
+  { type: "native-token-transfer", data: { allowance: "0x0" } },
+  { type: "gas-limit", data: { limit: "0x2dc6c0" } },
+];
+const chain = { id: 4663, name: "Robinhood Chain",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: ["https://rpc.mainnet.chain.robinhood.com"] } },
+  blockExplorers: { default: { name: "Robinhood Chain Explorer", url: "https://robinhoodchain.blockscout.com" } } };
+
+const statusEl = document.getElementById("status");
+const connectBtn = document.getElementById("connect");
+const grantBtn = document.getElementById("grant");
+let wallet = null;
+
+function setStatus(msg) { statusEl.textContent = msg; }
+function fail(prefix, e) {
+  const m = (e && (e.shortMessage || e.message)) || String(e);
+  setStatus(prefix + ": " + m);
+}
+
+async function ensureChain(provider) {
+  try {
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x1237" }] });
+  } catch (e) {
+    if (e && (e.code === 4902 || /unrecognized|not added|unknown chain/i.test(e.message || ""))) {
+      await provider.request({ method: "wallet_addEthereumChain", params: [{
+        chainId: "0x1237", chainName: "Robinhood Chain",
+        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        rpcUrls: ["https://rpc.mainnet.chain.robinhood.com"],
+        blockExplorerUrls: ["https://robinhoodchain.blockscout.com"] }] });
+      await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x1237" }] });
+    } else { throw e; }
+  }
+}
+
+connectBtn.onclick = async () => {
+  connectBtn.disabled = true;
+  try {
+    const provider = window.ethereum;
+    if (!provider) throw new Error("Wallet tidak ketemu. Buka halaman ini dari browser di dalam Trust Wallet.");
+    setStatus("Minta connect ke Trust Wallet…");
+    const accounts = await provider.request({ method: "eth_requestAccounts" });
+    const addr = accounts && accounts[0];
+    if (!addr) throw new Error("Tidak ada akun yang terhubung.");
+    if (addr.toLowerCase() !== LEO.toLowerCase())
+      throw new Error("Wallet terhubung bukan wallet utama Leo (" + addr + "). Ganti ke wallet utama dulu, lalu coba lagi.");
+    setStatus("Wallet utama cocok. Pindah ke Robinhood Chain 4663…");
+    await ensureChain(provider);
+    const chainId = await provider.request({ method: "eth_chainId" });
+    if (parseInt(chainId, 16) !== 4663) throw new Error("Chain masih bukan Robinhood Chain 4663 (sekarang " + chainId + ").");
+    wallet = createWalletClient({ chain, transport: custom(provider), account: LEO });
+    grantBtn.disabled = false;
+    setStatus("Terhubung sebagai wallet utama Leo di Robinhood Chain. Tekan tombol 2 buat tanda tangan grant.");
+  } catch (e) { fail("Connect gagal", e); connectBtn.disabled = false; }
+};
+
+grantBtn.onclick = async () => {
+  if (!wallet) { setStatus("Connect wallet dulu."); return; }
+  grantBtn.disabled = true;
+  try {
+    setStatus("Minta tanda tangan grant ke Trust Wallet. Cek policy-nya, lalu approve…");
+    const client = createSmartWalletClient({
+      transport: alchemyWalletTransport({ apiKey: ALCHEMY_API_KEY }),
+      chain, signer: wallet, account: LEO });
+    const permissions = await client.grantPermissions({
+      expirySec: EXPIRY_SEC,
+      key: { publicKey: SESSION_ADDRESS, type: "secp256k1" },
+      permissions: PERMISSIONS });
+    const json = JSON.stringify(permissions);
+    document.getElementById("permissions").value = json;
+    document.getElementById("result").hidden = false;
+    setStatus("GRANT BERHASIL. Kirim permissions JSON di bawah ini ke Hana.");
+  } catch (e) { fail("Grant gagal", e); grantBtn.disabled = false; }
+};
+
+document.getElementById("copy").onclick = async () => {
+  const ta = document.getElementById("permissions");
+  try { await navigator.clipboard.writeText(ta.value); setStatus("Permissions JSON tersalin. Paste ke chat Hana."); }
+  catch { ta.select(); document.execCommand("copy"); setStatus("Permissions JSON tersalin. Paste ke chat Hana."); }
+};
+document.getElementById("download").onclick = () => {
+  const blob = new Blob([document.getElementById("permissions").value], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "permissions.json"; a.click();
+  URL.revokeObjectURL(a.href);
+};
+</script></body></html>
