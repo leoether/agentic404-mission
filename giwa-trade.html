@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trade Gamatiles hari ini</title>
+<style>body{font-family:system-ui;margin:24px;background:#111;color:#eee}button{display:block;width:100%;padding:16px;margin:12px 0;font-size:17px;border-radius:12px;border:0;background:#f5c518;color:#111;font-weight:700}button:disabled{opacity:.4}#log{white-space:pre-wrap;word-break:break-all;background:#222;padding:12px;border-radius:12px;font-size:14px}</style>
+</head><body>
+<h2>Trade Gamatiles hari ini</h2>
+<p>Beli AF 0,005 ETH testnet di GIWA Sepolia dari wallet utama. Satu approve saja.</p>
+<button id="connect">1. Connect wallet</button>
+<button id="trade" disabled>2. Trade sekarang</button>
+<div id="log">Halaman siap, tekan Connect.</div>
+<script>
+const LEO='0xbfd0fe82c81d2319d7a536b4126f7353be2b1338';
+const LAUNCHPAD='0x7abbC4bB4Fb7aa2cEA082697E87B828A691141CB';
+const AF='0x66AE12790Aaac660A907fb1278DfbC58027A3894';
+const VALUE='0x11c37937e08000'; // 0.005 ether
+let account=null;
+const log=m=>{document.getElementById('log').textContent=m;};
+const pad=a=>a.toLowerCase().replace('0x','').padStart(64,'0');
+document.getElementById('connect').onclick=async()=>{
+  try{
+    const accs=await window.ethereum.request({method:'eth_requestAccounts'});
+    account=accs[0];
+    if(account.toLowerCase()!==LEO){log('Wallet salah: '+account+'\nPakai wallet utama.');return;}
+    try{await window.ethereum.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x164ce'}]});}
+    catch(e){
+      if(e.code===4902){await window.ethereum.request({method:'wallet_addEthereumChain',params:[{chainId:'0x164ce',chainName:'GIWA Sepolia',nativeCurrency:{name:'ETH',symbol:'ETH',decimals:18},rpcUrls:['https://sepolia-rpc.giwa.io'],blockExplorerUrls:['https://sepolia-explorer.giwa.io']}]});}
+      else throw e;
+    }
+    document.getElementById('trade').disabled=false;
+    log('Terhubung: '+account+'\nTekan tombol 2 Trade sekarang.');
+  }catch(e){log('Connect gagal: '+(e.message||e));}
+};
+document.getElementById('trade').onclick=async()=>{
+  try{
+    log('Ambil quote...');
+    const qdata='0x1eef969c'+pad(AF)+pad('0x11c37937e08000')+pad(account);
+    const q=await window.ethereum.request({method:'eth_call',params:[{to:LAUNCHPAD,data:qdata},'latest']});
+    const tokensOut=BigInt('0x'+q.slice(2,66));
+    const minOut=tokensOut*98n/100n;
+    log('Quote AF: '+(Number(tokensOut)/1e18)+'\nApprove trade di wallet...');
+    const data='0xcce7ec13'+pad(AF)+minOut.toString(16).padStart(64,'0');
+    const hash=await window.ethereum.request({method:'eth_sendTransaction',params:[{from:account,to:LAUNCHPAD,value:VALUE,data}]});
+    log('TRADE-TX '+hash+'\nKirim teks ini ke Hana buat verifikasi.');
+  }catch(e){log('Trade gagal: '+(e.message||e));}
+};
+</script></body></html>
