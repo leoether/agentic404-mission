@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Session Key Testnet Gamatiles buat Hana</title>
+<style>
+body{font-family:system-ui,-apple-system,sans-serif;margin:20px;line-height:1.55;color:#111;background:#fff}
+h2{margin-bottom:4px} code{word-break:break-all;background:#f2f2f2;padding:1px 4px;border-radius:4px}
+button{font-size:17px;padding:14px 20px;margin:8px 8px 8px 0;border-radius:10px;border:1px solid #111;background:#111;color:#fff}
+button:disabled{opacity:.45}
+#status{background:#f7f7f7;border:1px solid #ddd;border-radius:10px;padding:12px;white-space:pre-wrap;word-break:break-word}
+.warn{background:#fff8e1;border:1px solid #e6c200;border-radius:10px;padding:12px}
+</style></head><body>
+<h2>Session key testnet Gamatiles buat Hana</h2>
+<p>Leo, halaman ini minta <b>satu transaksi tanda tangan</b> dari wallet utamamu di Trust Wallet,
+di jaringan <b>GIWA Sepolia testnet</b> saja. Bukan seed, bukan private key, bukan transfer ke siapa pun.
+Transaksinya dari wallet kamu ke wallet kamu sendiri, isinya memasang session key terbatas buat Hana.</p>
+<div class="warn"><b>Scope persisnya, dikunci di kontrak, tidak bisa diubah Hana:</b>
+<ul>
+<li>Hanya jaringan <b>GIWA Sepolia testnet (chain 91342)</b>. Di chain lain kontraknya menolak.</li>
+<li>Hanya satu aksi: <b>buy token AF sebesar tepat 0,005 ETH testnet</b> di launchpad Gamatiles
+<code>0x7abbC4bB4Fb7aa2cEA082697E87B828A691141CB</code>, token AF
+<code>0x66AE12790Aaac660A907fb1278DfbC58027A3894</code>.</li>
+<li>Tidak bisa transfer ETH atau token ke alamat lain, tidak bisa approve, tidak bisa jual,
+tidak bisa buy token lain, tidak bisa buy dengan jumlah lain.</li>
+<li>Expiry: <b>25 Des 2026 jam 08:00 WITA</b>, sesudah itu mati sendiri.</li>
+<li>Session key Hana: <code>0x9B0218ac0dc8622840273950896d10f950c6d4c4</code></li>
+<li>Kontrak delegate: <code id="delegateAddr">0xeb4033d783b1d29a5445aafcabbe6bf58b277737</code></li>
+<li>Wallet kamu yang diterima: <code>0xBfd0Fe82C81d2319D7a536B4126f7353Be2b1338</code></li>
+<li>Kamu bisa cabut kapan saja: kirim transaksi ke alamatmu sendiri di GIWA Sepolia dengan data
+<code>0xc4605d8c</code> (revokeSession), atau bilang ke Hana biar disiapkan. Delegasinya sendiri juga
+bisa dilepas total lewat authorization ke alamat nol.</li>
+</ul></div>
+<p>Buka halaman ini dari <b>browser di dalam Trust Wallet</b> dengan wallet utama aktif, lalu tekan
+Connect, sesudah itu tombol grant, dan approve transaksinya. Gasnya kecil, ETH testnet.</p>
+<button id="connect">1. Connect wallet</button>
+<button id="grant" disabled>2. Tanda tangan delegasi</button>
+<button id="setbtn" disabled>3. Pasang session key (sesudah Hana bilang delegasi masuk)</button>
+<p id="status">Halaman siap, tekan Connect</p>
+<script>
+const LEO = '0xBfd0Fe82C81d2319D7a536B4126f7353Be2b1338';
+const DELEGATE = '0xeb4033d783b1d29a5445aafcabbe6bf58b277737';
+const SESSION = '0x9B0218ac0dc8622840273950896d10f950c6d4c4';
+const CHAIN_HEX = '0x164ce'; // 91342
+// setSessionSigner(address) selector 0xf13175ca + session address padded
+const SET_DATA = '0xf13175ca' + '000000000000000000000000' + SESSION.slice(2).toLowerCase();
+const statusEl = document.getElementById('status');
+const grantBtn = document.getElementById('grant');
+let account = null;
+function say(t) { statusEl.textContent = t; }
+
+document.getElementById('connect').onclick = async () => {
+  try {
+    if (!window.ethereum) { say('Wallet tidak ketemu. Buka halaman ini dari browser di dalam Trust Wallet.'); return; }
+    const accounts = await window.ethereum.request({method: 'eth_requestAccounts'});
+    account = accounts[0];
+    if (!account || account.toLowerCase() !== LEO.toLowerCase()) {
+      say('Wallet yang connect bukan wallet utama Leo.\nConnect: ' + account + '\nHarus: ' + LEO + '\nGanti akun di Trust Wallet lalu Connect lagi.');
+      return;
+    }
+    try {
+      await window.ethereum.request({method: 'wallet_switchEthereumChain', params: [{chainId: CHAIN_HEX}]});
+    } catch (e) {
+      if (e && e.code === 4902) {
+        await window.ethereum.request({method: 'wallet_addEthereumChain', params: [{
+          chainId: CHAIN_HEX, chainName: 'GIWA Sepolia',
+          nativeCurrency: {name: 'Ether', symbol: 'ETH', decimals: 18},
+          rpcUrls: ['https://sepolia-rpc.giwa.io'],
+          blockExplorerUrls: ['https://sepolia-explorer.giwa.io'],
+        }]});
+      } else { throw e; }
+    }
+    const chainId = await window.ethereum.request({method: 'eth_chainId'});
+    if (chainId !== CHAIN_HEX) { say('Jaringan belum GIWA Sepolia. Chain sekarang: ' + chainId); return; }
+    grantBtn.disabled = false;
+    document.getElementById('setbtn').disabled = false;
+    say('Connect beres: ' + account + '\nJaringan: GIWA Sepolia testnet.\nSekarang tekan tombol 2 dan approve transaksinya.');
+  } catch (e) { say('Connect gagal: ' + (e && e.message ? e.message : e)); }
+};
+
+const DIGEST = '0xd993acdba7f4baf60d0b9773f5d2ec3264448b400ea9137c38d511d68df85d35';
+const AUTH_NONCE = 23;
+grantBtn.onclick = async () => {
+  try {
+    grantBtn.disabled = true;
+    const nonceHex = await window.ethereum.request({method: 'eth_getTransactionCount', params: [account, 'latest']});
+    const nonce = parseInt(nonceHex, 16);
+    if (nonce !== AUTH_NONCE) { say('Nonce wallet sekarang ' + nonce + ', halaman ini dibuat untuk nonce ' + AUTH_NONCE + '. Jangan tanda tangan, kabari Hana biar halaman diperbarui.'); return; }
+    say('Trust Wallet akan minta tanda tangan hash delegasi. Ini hanya berlaku di GIWA Sepolia testnet, delegate ' + DELEGATE + ', nonce ' + AUTH_NONCE + '. Approve tanda tangannya.');
+    const sig = await window.ethereum.request({method: 'eth_sign', params: [account, DIGEST]});
+    say('Tanda tangan delegasi beres. Copy teks di bawah ini persis dan kirim ke Hana:\n\nGRANT-SIG ' + sig + '\n\nHana yang broadcast delegasinya, sesudah itu kamu tekan tombol 3 di halaman ini.');
+  } catch (e) {
+    grantBtn.disabled = false;
+    document.getElementById('setbtn').disabled = false;
+    say('Tanda tangan gagal: ' + (e && e.message ? e.message : e) + '\nScreenshot pesan ini dan kirim ke Hana.');
+  }
+};
+document.getElementById('setbtn').onclick = async () => {
+  try {
+    const txHash = await window.ethereum.request({method: 'eth_sendTransaction', params: [{from: account, to: account, value: '0x0', data: SET_DATA}]});
+    say('Session key terkirim.\nTx: ' + txHash + '\nHana verifikasi sendiri dari chain, kamu tidak perlu kirim apa-apa lagi.');
+  } catch (e) { say('Gagal: ' + (e && e.message ? e.message : e)); }
+};
+</script></body></html>
